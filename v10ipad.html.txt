@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>V27 FUSION PRO</title>
+    <style>
+        :root { --bg: #050505; --accent: #ff3b30; --green: #4cd964; --card: #1c1c1e; }
+        body { background: var(--bg); color: #fff; font-family: -apple-system, sans-serif; margin: 0; padding: 0; overflow: hidden; }
+        
+        .main-tabs { display: flex; background: #111; border-bottom: 2px solid #333; overflow-x: auto; position: sticky; top: 0; z-index: 100; }
+        .m-tab { padding: 15px 12px; font-size: 10px; color: #888; flex: 1; text-align: center; border-right: 1px solid #222; white-space: nowrap; }
+        .m-tab.active { color: #fff; background: #222; border-bottom: 3px solid var(--accent); }
+        .m-tab.danger-tab { background: #600; color: #fff; animation: blink 0.8s infinite; }
+        @keyframes blink { 0%, 100% { background: #600; } 50% { background: #b00; } }
+
+        .content { padding: 15px; display: none; height: calc(100vh - 140px); overflow-y: auto; }
+        .content.active { display: block; }
+
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .m-btn { background: var(--card); border: 1px solid #444; color: #fff; padding: 25px 5px; border-radius: 12px; font-size: 16px; font-weight: bold; text-align: center; }
+
+        /* 詳細リモコンパネル */
+        .remote-panel { display: none; background: #111; border-radius: 15px; padding: 15px; border: 1px solid var(--accent); margin-top: 10px; grid-column: span 2; }
+        .remote-panel.active { display: block; animation: fadeIn 0.3s; }
+        .remote-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+        .r-btn { background: #222; border: 1px solid #333; color: #fff; padding: 15px 5px; border-radius: 8px; font-size: 11px; }
+        .r-btn-pwr { background: #600; font-weight: bold; }
+
+        /* 受信リストのカード */
+        .scan-card { background: var(--card); border-radius: 12px; padding: 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid var(--green); }
+        .btn-replay { background: var(--green); color: #000; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; }
+
+        .btn-total-kill { background: linear-gradient(180deg, #ff3b30, #800000); color: #fff; border: 2px solid #fff; width: 100%; height: 160px; border-radius: 15px; font-size: 22px; font-weight: bold; }
+        .log { position: fixed; bottom: 0; width: 100%; background: #000; color: var(--green); font-size: 11px; padding: 10px; border-top: 1px solid #333; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="main-tabs">
+    <div class="m-tab active" onclick="tab('t1')">MAIN JP</div>
+    <div class="m-tab" onclick="tab('t2')">GLOBAL</div>
+    <div class="m-tab" onclick="tab('t3')">BUDGET</div>
+    <div class="m-tab" onclick="tab('t4')">PRO/ETC</div>
+    <div class="m-tab" onclick="tab('t5')">📡 ANALYSIS</div>
+    <div class="m-tab danger-tab" onclick="tab('t6')">⚠️ DANGER</div>
+</div>
+
+<div id="t1" class="content active">
+    <div class="grid">
+        <div class="m-btn" onclick="openR('sony')">SONY</div>
+        <div class="m-btn" onclick="openR('pana')">Panasonic</div>
+        <div id="r-sony" class="remote-panel">
+            <div class="remote-grid">
+                <button class="r-btn r-btn-pwr" onclick="send(0,1)">電源</button><button class="r-btn" onclick="send(0,2)">消音</button>
+                <button class="r-btn" onclick="send(0,3)">MENU</button><button class="r-btn" onclick="send(0,4)">Vol+</button>
+                <button class="r-btn" onclick="send(0,5)">Vol-</button><button class="r-btn" style="background:#444;" onclick="closeR()">閉じる</button>
+            </div>
+        </div>
+        <div id="r-pana" class="remote-panel">
+            <div class="remote-grid">
+                <button class="r-btn r-btn-pwr" onclick="send(1,1)">電源</button><button class="r-btn" onclick="send(1,2)">消音</button>
+                <button class="r-btn" onclick="send(1,3)">MENU</button><button class="r-btn" style="background:#444;" onclick="closeR()">閉じる</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="t5" class="content"><div id="scanHistory"></div></div>
+
+<div id="t6" class="content">
+    <button class="btn-total-kill" onclick="send(99,1)">全システム<br>強制切断</button>
+</div>
+
+<div class="log" id="log">> READY.</div>
+
+<script>
+    let bChar;
+    const S_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+    const C_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+    const DB = { "A90": "SONY TV", "20DF10EF": "LG TV", "414404FB": "EPSON PJ" };
+
+    function tab(id){ document.querySelectorAll('.content').forEach(c=>c.classList.remove('active')); document.getElementById(id).classList.add('active'); }
+    function openR(id){ closeR(); document.getElementById('r-'+id).classList.add('active'); }
+    function closeR(){ document.querySelectorAll('.remote-panel').forEach(p=>p.classList.remove('active')); }
+
+    async function send(m, c) {
+        if(!bChar) {
+            const dev = await navigator.bluetooth.requestDevice({ filters: [{ name: "V27_ULTIMATE_BT" }], optionalServices: [S_UUID] });
+            const g = await dev.gatt.connect();
+            const s = await g.getPrimaryService(S_UUID);
+            bChar = await s.getCharacteristic(C_UUID);
+            await bChar.startNotifications();
+            bChar.addEventListener('characteristicvaluechanged', (e) => {
+                const raw = new TextDecoder().decode(e.target.value);
+                if(raw.startsWith("SCAN:")) addScan(raw.split(":")[1]);
+            });
+        }
+        bChar.writeValue(new Uint8Array([m, c]));
+    }
+
+    function addScan(code) {
+        const h = document.getElementById('scanHistory');
+        const name = DB[code.toUpperCase()] || "不明な赤外線";
+        const div = document.createElement('div');
+        div.className = 'scan-card';
+        div.innerHTML = `<div><div class="scan-name">${name}</div><small>0x${code}</small></div><button class="btn-replay" onclick="send(99,0)">放つ</button>`;
+        h.prepend(div);
+        document.getElementById('log').innerText = "> CAPTURED: " + name;
+    }
+</script>
+</body>
+</html>
